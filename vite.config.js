@@ -15,7 +15,7 @@ export default defineConfig({
     setupFiles: ['./src/test/setup.js'],
     coverage: {
       provider: 'v8',
-      reporters: ['text', 'lcov'],
+      reporter: ['text', 'lcov'],
       include: ['src/**'],
       exclude: ['src/**/*.test.{js,jsx}', 'src/test/**', 'src/main.jsx', 'src/data/mockData.js'],
       // Measured 51.2 / 40.7 / 47.2 / 51.9; the gate sits 5 points below so it only fails on a real drop.
