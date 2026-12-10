@@ -27,6 +27,7 @@ esos datos (ya configurados) durante la venta — no permite configurarlos.
 ```bash
 npm install
 npm run dev
+npm test            # tests (Vitest); npm run test:coverage agrega cobertura
 ```
 
 Abre la URL que indica la terminal (por defecto `http://localhost:5173`). En el login,
@@ -38,14 +39,15 @@ El pipeline vive en `.github/workflows/ci-cd.yml` y se ve por etapas en la pesta
 
 ```
 1 · Lint ───────────┐
-                    ├─► 3 · Build ─► 4 · Deploy a GitHub Pages (solo rama main)
-2 · Auditoría ──────┘
+                    ├─► 4 · Build ─► 5 · Deploy a GitHub Pages (solo push a main)
+2 · Tests ──────────┘
+3 · Auditoría (informativa, no bloquea)
 ```
 
-- Corre en cada push o pull request hacia `main` y `develop` (no si solo cambian `.md`).
-- **1 · Lint:** `npm run lint`. **2 · Auditoría:** `npm audit` de producción; informa en el resumen sin bloquear.
-- **3 · Build:** `npm run build` y guarda `dist/` como artefacto (3 días).
-- **4 · Deploy:** publica `dist/` en GitHub Pages al hacer merge a `main`. Hay que activar Pages una vez en *Settings > Pages > Source: GitHub Actions*; para exigir aprobación manual, *Settings > Environments > github-pages > Required reviewers*.
+- Corre en cada push o pull request hacia `main` y `develop` (no si solo cambian `.md`) y **cada noche a las 07:00 UTC** (sin despliegue), para detectar dependencias vulnerables o tests rotos aunque nadie haga push.
+- **1 · Lint:** `npm run lint`. **2 · Tests:** `npm run test:coverage` (Vitest + Testing Library); falla si la cobertura baja de los umbrales de `vite.config.js`, escribe el porcentaje de líneas cubiertas en el resumen del job y sube `coverage/lcov.info` como artefacto (3 días). **3 · Auditoría:** `npm audit` de producción; informa en el resumen sin bloquear.
+- **4 · Build:** espera a Lint y Tests; ejecuta `npm run build` y guarda `dist/` como artefacto (3 días; la corrida nocturna no lo guarda).
+- **5 · Deploy:** publica `dist/` en GitHub Pages solo en un push a `main` (nunca en pull requests ni en la corrida nocturna). Hay que activar Pages una vez en *Settings > Pages > Source: GitHub Actions*; para exigir aprobación manual, *Settings > Environments > github-pages > Required reviewers*.
 - La URL del backend se toma de la variable del repositorio `STAGING_API_URL` (*Settings > Secrets and variables > Actions > Variables*) y debe ser **HTTPS**. El backend debe incluir `https://<usuario>.github.io` en `CORS_ALLOWED_ORIGINS`.
 - En local nada cambia: `VITE_BASE` solo lo define el CI (en local la app se sirve desde `/`).
 

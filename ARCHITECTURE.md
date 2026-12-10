@@ -20,6 +20,8 @@ Panel administrativo web de D'Elycattessen. Consume la API REST del backend Djan
 npm install
 npm run dev      # servidor de desarrollo
 npm run lint     # debe terminar con 0 problemas
+npm test         # tests unitarios y de componentes (Vitest + Testing Library); viven junto al archivo que prueban (X.test.js[x])
+npm run test:coverage   # igual, con reporte de cobertura y umbrales mínimos
 npm run build    # compila a dist/ (también detecta imports rotos)
 ```
 
