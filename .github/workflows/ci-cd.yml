@@ -1,11 +1,14 @@
 name: CI/CD Web
 
-# Pipeline por etapas. 1 y 2 corren en paralelo; 3 (build) espera a la etapa 1;
-# 4 publica en GitHub Pages solo desde main.
+# Pipeline por etapas. 1, 2 y 3 corren en paralelo; 4 (build) espera a las etapas
+# 1 y 2; 5 publica en GitHub Pages solo en un push a main. Cada noche (07:00 UTC)
+# corre completo menos el despliegue: así se detectan dependencias vulnerables o
+# tests rotos aunque nadie haya hecho push.
 #
 #   1 · Lint ───────────┐
-#                       ├─► 3 · Build ─► 4 · Deploy a GitHub Pages (main, con aprobación)
-#   2 · Auditoría ──────┘
+#                       ├─► 4 · Build ─► 5 · Deploy a GitHub Pages (push a main, con aprobación)
+#   2 · Tests ──────────┘
+#   3 · Auditoría (informativa, no bloquea)
 
 on:
   push:
@@ -14,11 +17,14 @@ on:
   pull_request:
     branches: [main, develop]
     paths-ignore: ["**.md"]
+  schedule:
+    - cron: "0 7 * * *"
   workflow_dispatch:
 
 # Un push nuevo a la misma rama cancela la corrida anterior (ahorra minutos).
+# La corrida nocturna usa su propio grupo para no cancelar un despliegue en curso.
 concurrency:
-  group: ci-web-${{ github.workflow }}-${{ github.ref }}
+  group: ci-web-${{ github.workflow }}-${{ github.ref }}-${{ github.event_name == 'schedule' && 'nightly' || 'ci' }}
   cancel-in-progress: true
 
 permissions:
@@ -44,9 +50,44 @@ jobs:
       - name: ESLint
         run: npm run lint
 
-  # ------------------------------------------------------------ 2 · Auditoría
+  # ----------------------------------------------------------------- 2 · Tests
+  test:
+    name: "2 · Tests"
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Instalar dependencias
+        run: npm ci
+
+      # Falla si la cobertura baja de los umbrales de vite.config.js.
+      - name: Vitest con cobertura
+        run: npm run test:coverage
+
+      - name: Resumen de cobertura
+        if: always() && hashFiles('coverage/lcov.info') != ''
+        run: |
+          awk -F: '/^LF:/{lf+=$2} /^LH:/{lh+=$2} END {
+            if (lf > 0) printf "### Cobertura de tests\n\n**%.1f%%** de las líneas están cubiertas por los tests.\n", lh*100/lf
+          }' coverage/lcov.info >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Subir reporte de cobertura
+        if: always() && hashFiles('coverage/lcov.info') != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: coverage-lcov
+          path: coverage/lcov.info
+          retention-days: 3
+
+  # ------------------------------------------------------------ 3 · Auditoría
   audit:
-    name: "2 · Auditoría de dependencias"
+    name: "3 · Auditoría de dependencias"
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -71,10 +112,10 @@ jobs:
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
 
-  # ---------------------------------------------------------------- 3 · Build
+  # ---------------------------------------------------------------- 4 · Build
   build:
-    name: "3 · Build"
-    needs: lint
+    name: "4 · Build"
+    needs: [lint, test]
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -102,7 +143,9 @@ jobs:
       - name: Fallback del SPA para Pages
         run: cp dist/index.html dist/404.html
 
+      # La corrida nocturna solo verifica que compile: no deja artefactos.
       - name: Guardar el build
+        if: github.event_name != 'schedule'
         uses: actions/upload-artifact@v4
         with:
           name: web-dist
@@ -115,9 +158,9 @@ jobs:
         with:
           path: dist
 
-  # ----------------------------------------------------------- 4 · Deploy
+  # ----------------------------------------------------------- 5 · Deploy
   deploy:
-    name: "4 · Deploy a GitHub Pages"
+    name: "5 · Deploy a GitHub Pages"
     needs: build
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
